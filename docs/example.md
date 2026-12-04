@@ -8,13 +8,24 @@
 
 ## 1. Authenticate
 
-Liftoff uses a stored OAuth token. Run the login flow once:
+Liftoff stores an access/refresh token pair in
+`~/.config/liftoff-export/auth.json`. Log in once:
 
 ```sh
 liftoff-export auth login
 ```
 
-This opens a browser tab. Complete the OAuth flow and the token is stored locally (`~/.config/liftoff-export/auth.json`).
+Email/password accounts are prompted for both. Apple Sign-In accounts have no
+password, so pass the Apple identity token — the JWT the app sends to
+`user.signIn` — instead:
+
+```sh
+liftoff-export auth login --provider apple --identity-token "$JWT"
+echo "$JWT" | liftoff-export auth login --provider apple
+```
+
+Google Sign-In accounts, or anyone who captured a refresh token from the app,
+use `auth import --refresh-token "$RT"`.
 
 Check readiness:
 
@@ -25,13 +36,13 @@ liftoff-export auth status
 **Expected when logged in:**
 
 ```
-logged in
+logged in (token expires 2026-12-04T18:00:00Z)
 ```
 
 Exit 0. **Expected when not logged in:**
 
 ```
-Error: not logged in — run: liftoff-export auth login
+Error: not logged in — run: liftoff-export auth login (or set LIFTOFF_REFRESH_TOKEN)
 ```
 
 Exit 1.

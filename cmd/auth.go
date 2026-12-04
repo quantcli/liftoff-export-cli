@@ -3,7 +3,6 @@ package cmd
 import (
 	"bufio"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -16,28 +15,76 @@ var authCmd = &cobra.Command{
 	Short: "Authentication commands",
 }
 
+var (
+	loginProviderFlag      string
+	loginIdentityTokenFlag string
+)
+
 var loginCmd = &cobra.Command{
 	Use:   "login",
 	Short: "Log in to Liftoff",
+	Long: `Log in to Liftoff and save tokens to ~/.config/liftoff-export/auth.json.
+
+By default (--provider gymbros) it prompts for email and password. Apple
+Sign-In accounts have no password, so use --provider apple and supply the
+Apple identity token instead:
+
+    liftoff-export auth login --provider apple --identity-token "$JWT"
+    echo "$JWT" | liftoff-export auth login --provider apple
+
+The identity token is the Apple-issued JWT the iOS app sends to Liftoff's
+user.signIn procedure. Capture it from the app with an HTTPS proxy such as
+mitmproxy or Proxyman, or use 'auth import' with the refresh token instead
+if that is what you captured.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		scanner := bufio.NewScanner(os.Stdin)
+		provider := strings.ToLower(strings.TrimSpace(loginProviderFlag))
 
-		fmt.Print("Email: ")
-		scanner.Scan()
-		email := strings.TrimSpace(scanner.Text())
+		switch provider {
+		case "", "gymbros":
+			scanner := bufio.NewScanner(cmd.InOrStdin())
 
-		fmt.Print("Password: ")
-		scanner.Scan()
-		password := strings.TrimSpace(scanner.Text())
+			fmt.Print("Email: ")
+			scanner.Scan()
+			email := strings.TrimSpace(scanner.Text())
 
-		if email == "" || password == "" {
-			return fmt.Errorf("email and password are required")
+			fmt.Print("Password: ")
+			scanner.Scan()
+			password := strings.TrimSpace(scanner.Text())
+
+			if email == "" || password == "" {
+				return fmt.Errorf("email and password are required")
+			}
+
+			fmt.Println("Logging in...")
+			if err := auth.Login(email, password); err != nil {
+				return err
+			}
+
+		case "apple":
+			token := strings.TrimSpace(loginIdentityTokenFlag)
+			if token == "" {
+				fmt.Fprint(cmd.ErrOrStderr(), "Apple identity token: ")
+				scanner := bufio.NewScanner(cmd.InOrStdin())
+				if scanner.Scan() {
+					token = strings.TrimSpace(scanner.Text())
+				}
+				if err := scanner.Err(); err != nil {
+					return err
+				}
+			}
+			if token == "" {
+				return fmt.Errorf("an Apple identity token is required (--identity-token or stdin)")
+			}
+
+			fmt.Println("Logging in with Apple...")
+			if err := auth.LoginWithApple(token); err != nil {
+				return err
+			}
+
+		default:
+			return fmt.Errorf("unknown provider %q (want gymbros or apple)", provider)
 		}
 
-		fmt.Println("Logging in...")
-		if err := auth.Login(email, password); err != nil {
-			return err
-		}
 		fmt.Println("Logged in. Tokens saved to ~/.config/liftoff-export/auth.json")
 		return nil
 	},
@@ -57,7 +104,9 @@ var importCmd = &cobra.Command{
 ~/.config/liftoff-export/auth.json, the same place 'auth login' writes.
 
 This is the login path for accounts that have no password to type —
-Google Sign-In accounts can't use 'auth login' at all (#55). Liftoff has
+Google Sign-In accounts can't use 'auth login' at all (#55) — and a
+fallback for Apple Sign-In accounts, which can instead use
+'auth login --provider apple'. Liftoff has
 no web login, so the refresh token has to be read off the phone app with
 an HTTPS proxy such as mitmproxy or Proxyman: log in the app, then look
 for the POST to '.../api/trpc/user.signIn' and copy the 'refreshToken'
@@ -191,4 +240,7 @@ func init() {
 	importCmd.Flags().StringVar(&importAccessTokenFlag, "access-token", "", "access token (only with --no-verify)")
 	importCmd.Flags().StringVar(&importExpiresAtFlag, "expires-at", "", "access-token expiry, RFC3339 (only with --no-verify)")
 	importCmd.Flags().BoolVar(&importNoVerifyFlag, "no-verify", false, "save tokens without exchanging them (no network call)")
+
+	loginCmd.Flags().StringVar(&loginProviderFlag, "provider", "gymbros", "sign-in provider: gymbros (email/password) or apple (identity token)")
+	loginCmd.Flags().StringVar(&loginIdentityTokenFlag, "identity-token", "", "Apple identity token (read from stdin if omitted)")
 }

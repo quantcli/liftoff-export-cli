@@ -90,6 +90,37 @@ func resetImportFlags() {
 	importNoVerifyFlag = false
 }
 
+// An unsupported provider is rejected before any network call.
+func TestAuthLogin_UnknownProviderFails(t *testing.T) {
+	loginProviderFlag = "microsoft"
+	t.Cleanup(resetLoginFlags)
+
+	if err := loginCmd.RunE(loginCmd, nil); err == nil {
+		t.Fatal("expected an error for an unknown provider")
+	}
+}
+
+// --provider apple with no token on the flag or stdin is a clear flag error.
+func TestAuthLogin_AppleRequiresToken(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	loginProviderFlag = "apple"
+	loginIdentityTokenFlag = ""
+	loginCmd.SetIn(strings.NewReader("\n"))
+	t.Cleanup(func() {
+		loginCmd.SetIn(nil)
+		resetLoginFlags()
+	})
+
+	if err := loginCmd.RunE(loginCmd, nil); err == nil {
+		t.Fatal("expected an error when no Apple identity token is supplied")
+	}
+}
+
+func resetLoginFlags() {
+	loginProviderFlag = "gymbros"
+	loginIdentityTokenFlag = ""
+}
+
 // Without the env var and without a saved token, status still fails and
 // points at both recovery paths.
 func TestAuthStatus_NoTokenFails(t *testing.T) {

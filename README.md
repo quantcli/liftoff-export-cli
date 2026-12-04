@@ -75,14 +75,27 @@ export PATH="$HOME/bin:$PATH"
 ### Auth
 
 ```sh
-liftoff-export auth login      # Log in to Liftoff
+liftoff-export auth login      # Log in to Liftoff (email/password, or --provider apple)
 liftoff-export auth import     # Save a refresh token captured from the app
 liftoff-export auth logout     # Remove stored auth tokens
 liftoff-export auth refresh    # Manually refresh the access token
 ```
 
-**Google Sign-In accounts** have no password, so `auth login` can't be used. Log
-in on the phone app with an HTTPS proxy (mitmproxy, Proxyman) running, copy the
+`auth login` prompts for email and password by default. **Apple Sign-In
+accounts** have no password: pass the Apple identity token — the JWT the app
+sends to `user.signIn` — with `--provider apple`:
+
+```sh
+liftoff-export auth login --provider apple --identity-token "$JWT"
+echo "$JWT" | liftoff-export auth login --provider apple
+```
+
+Capture the identity token with an HTTPS proxy (mitmproxy, Proxyman) while
+signing in to the app, or capture the `refreshToken` from the same
+`user.signIn` response and use `auth import` instead.
+
+**Google Sign-In accounts** also have no password, so `auth login` can't be used.
+Log in on the phone app with an HTTPS proxy (mitmproxy, Proxyman) running, copy the
 `refreshToken` from the `user.signIn` response, and hand it to `auth import`:
 
 ```sh
