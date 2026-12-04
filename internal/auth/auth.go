@@ -154,7 +154,9 @@ func refresh(refreshToken string) (*TokenStore, error) {
 			} `json:"data"`
 		} `json:"result"`
 		Error *struct {
-			JSON struct{ Message string `json:"message"` } `json:"json"`
+			JSON struct {
+				Message string `json:"message"`
+			} `json:"json"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(body, &batch); err != nil {
@@ -188,14 +190,30 @@ func Logout() error {
 
 // Login authenticates via the Liftoff tRPC user.signIn procedure.
 func Login(email, password string) error {
+	return signIn(map[string]any{
+		"usernameOrEmail": email,
+		"password":        password,
+		"provider":        "gymbros",
+	})
+}
+
+// LoginWithApple authenticates with a Sign in with Apple identity token. Apple
+// accounts have no password, so this is the login path for them: the token is
+// an Apple-issued JWT (the one the iOS app sends to user.signIn), and Liftoff
+// verifies it before returning the usual access/refresh pair. Tokens are saved
+// the same way as Login.
+func LoginWithApple(identityToken string) error {
+	return signIn(map[string]any{
+		"provider":           "apple",
+		"appleIdentityToken": identityToken,
+	})
+}
+
+// signIn posts a user.signIn body and saves the returned tokens. The provider
+// branch differs only in the input shape.
+func signIn(payload map[string]any) error {
 	input, _ := json.Marshal(map[string]any{
-		"0": map[string]any{
-			"json": map[string]any{
-				"usernameOrEmail": email,
-				"password":        password,
-				"provider":        "gymbros",
-			},
-		},
+		"0": map[string]any{"json": payload},
 	})
 	reqURL := fmt.Sprintf("%s/api/trpc/user.signIn?batch=1", ResolveAPIBase())
 	req, _ := http.NewRequest("POST", reqURL, bytes.NewReader(input))
@@ -228,7 +246,9 @@ func Login(email, password string) error {
 			} `json:"data"`
 		} `json:"result"`
 		Error *struct {
-			JSON struct{ Message string `json:"message"` } `json:"json"`
+			JSON struct {
+				Message string `json:"message"`
+			} `json:"json"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(body, &batch); err != nil {
