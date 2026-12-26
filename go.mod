@@ -1,6 +1,6 @@
 module github.com/quantcli/liftoff-export-cli
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/quantcli/common/compat v0.0.0-20261110001356-0b66a42dfa85
