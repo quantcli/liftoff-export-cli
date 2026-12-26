@@ -136,7 +136,7 @@ liftoff-export routines show Push                  # One routine by name (case-i
 liftoff-export routines show cmkbk9ugu0eej3pv0oyd41x8c   # …or by id
 ```
 
-Folder-organized routines are not rendered yet — file an issue if you need folder support.
+Routines inside a folder are listed under that folder's name.
 
 ## Output Format
 
@@ -186,13 +186,19 @@ either fact produces plausible results and raises no error.
 
 ### Set weights are canonical pounds
 
-Liftoff stores a single weight unit. Kilogram input is converted to pounds
-before the API returns it, and the original unit is not exposed anywhere in the
-payload. This CLI applies no weight conversion of its own, so every exported
-weight is pounds and there is no unit field to check.
+Liftoff stores a single weight unit. The app converts kilogram input to pounds
+before it saves a workout or a routine, and this CLI applies no weight
+conversion of its own, so every exported weight is pounds.
 
-Because the pound-per-kilogram factor does not divide evenly, kilogram-origin
-values arrive with a long fractional tail. That tail is the only tell:
+`overrideWeightUnit` on an exercise (`override_weight_unit` in CSV) does not
+change that. It is the unit the app *displays* for that exercise: `"kg"` or
+`"lbs"` if you picked one for it, `null` if it followed your account default.
+Never use it to convert `inputOne`.
+
+It is also only a partial record of what you typed: with your whole account in
+kilograms it stays `null`. What always shows is the number itself. Because the
+pound-per-kilogram factor does not divide evenly, kilogram-origin values arrive
+with a long fractional tail:
 
 | exported `inputOne` (lb) | actual kg |
 |---|---|
@@ -221,9 +227,10 @@ reason to check the unit, not evidence that the number is wrong.
 
 Two narrower consequences follow from the tail itself:
 
-- **Equipment provenance is not in the data.** The tail is the only hint that a
-  set came off kilogram plates. If you want to keep travel-gym sessions out of a
-  home-equipment trend, you have to infer it — see below.
+- **Equipment provenance is not reliably in the data.** An `overrideWeightUnit`
+  of `"kg"` says the exercise was shown in kilograms; when it is `null` the tail
+  is the only hint. If you want to keep travel-gym sessions out of a
+  home-equipment trend, you mostly have to infer it — see below.
 - **Exact matching and plate math break.** A kilogram-origin 10 kg set
   (`22.0462262185`) never compares equal to a native `22`, so grouping or
   deduplicating sets by weight splits them, and nothing lands on tidy 2.5 or
@@ -237,7 +244,7 @@ carries more than four decimal places and recovers the kilogram value:
 ```sh
 liftoff-export workouts list --format json \
 | jq -r '.[] | .startedAt[:10] as $date | .exerciseData[]
-    | select(.exerciseTypes | IN("WR","AB","BR","WD"))
+    | select(.exerciseTypes | IN("WR","AB","BR","WB","WD"))
     | .exerciseName as $name | .setsData[].inputOne | tostring
     | select((split(".")[1] // "" | length) > 4)
     | "\($date)  \($name)  \(.) lb  = \((tonumber / 2.20462262185) * 100 | round / 100) kg"'
@@ -251,24 +258,25 @@ liftoff-export workouts list --format json \
 ```
 
 A result that lands on a whole kilogram, as all four above do, is very likely
-kilogram-origin. Treat this as a heuristic and not as provenance: the unit
-origin genuinely is not in the data, so nothing here can distinguish a 90 kg
-machine press from a dialed-in 198.4160359665 lb one. Rounding in the app can
-also leave a short tail on a native pound entry, which is why the filter tests
-for a *long* tail rather than for any fraction at all.
+kilogram-origin. Treat this as a heuristic and not as provenance: without an
+`overrideWeightUnit`, nothing here can distinguish a 90 kg machine press from a
+dialed-in 198.4160359665 lb one. Rounding in the app can also leave a short tail
+on a native pound entry, which is why the filter tests for a *long* tail rather
+than for any fraction at all.
 
 ### `inputOne` / `inputTwo` depend on `exerciseTypes`
 
 The two set fields are a generic pair, not weight and reps. `exerciseTypes` on
 the parent exercise is the dispatch field, and it is exported — as the
 `exerciseTypes` JSON key and the `exercise_types` CSV column — so the semantics
-are recoverable. Six codes are live:
+are recoverable. The app defines seven codes:
 
 | `exerciseTypes` | `inputOne` | `inputTwo` |
 |---|---|---|
 | `WR` | weight (lb) | reps |
 | `AB` | assistance (lb), subtracted from bodyweight | reps |
 | `BR` | added load (lb), added to bodyweight | reps |
+| `WB` | added load (lb), same as `BR` | reps |
 | `WD` | weight (lb) | distance (km) |
 | `DD` | distance (km) | duration (seconds) |
 | `ND` | unused | duration (seconds) |
@@ -278,9 +286,15 @@ hike (`DD`, `inputOne` = `8.04672` km) becomes an 8 lb lift with 3600 reps.
 
 The `fitdown` default output renders each code distinctly, so it is a quick way
 to see which type an exercise is: `12@28` for `WR`, `3@-100` for `AB`, `6@+25`
-for `BR`, `80lb 0.249mi` for `WD`, `5.00mi 60:00` for `DD`, and a bare `8:15`
+for `BR` and `WB`, `80lb 0.249mi` for `WD`, `5.00mi 60:00` for `DD`, and a bare `8:15`
 for `ND`. Note that `fitdown` converts the `WD` and `DD` kilometer values to
 miles for display; `--format json` and `--format csv` leave them in kilometers.
+
+### Effort and supersets
+
+Logged sets carry `rir`, the reps in reserve you recorded, or `null`. Liftoff
+stores RIR even if you have the app set to show RPE. Logged exercises carry
+`superset`, an opaque key shared by the exercises in one superset, or `null`.
 
 ### What `workouts stats` already handles
 
@@ -289,7 +303,7 @@ kilometer distance into a pound volume. The misreading risk described above
 applies to downstream consumers of raw `--format json` and `--format csv`
 output, not to this CLI's own summaries:
 
-- `WR`, `AB`, `BR` produce volume and best-weight, with `AB` and `BR` folding
+- `WR`, `AB`, `BR`, `WB` produce volume and best-weight, with all but `WR` folding
   `bodyweight` into effective load (175 lb bodyweight with 100 lb assistance
   summarizes as `75x3`; with 25 lb added, as `200x6`).
 - `DD` accumulates `duration` and `distance` only, and never contributes to

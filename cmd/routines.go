@@ -56,6 +56,31 @@ type PresetSetData struct {
 	InputTwo       json.Number `json:"inputTwo"`
 }
 
+// presetSetDataWithUnits is the routine counterpart of setDataWithUnits:
+// same siblings, same dispatch. The app converts a routine's weights to
+// pounds on save exactly as it does a logged workout's, so a non-null
+// overrideWeightUnit does not change the unit of inputOne. (#85)
+type presetSetDataWithUnits struct {
+	PresetSetData
+	WeightLb   *json.Number `json:"weightLb"`
+	DistanceKm *json.Number `json:"distanceKm"`
+}
+
+// MarshalJSON replaces setsData with the unit-decorated form; see
+// ExerciseData.MarshalJSON.
+func (e PresetExerciseData) MarshalJSON() ([]byte, error) {
+	type alias PresetExerciseData
+	sets := make([]presetSetDataWithUnits, 0, len(e.SetsData))
+	for _, s := range e.SetsData {
+		weightLb, distanceKm := setUnitFields(e.ExerciseTypes, s.InputOne, s.InputTwo)
+		sets = append(sets, presetSetDataWithUnits{s, weightLb, distanceKm})
+	}
+	return json.Marshal(struct {
+		alias
+		SetsData []presetSetDataWithUnits `json:"setsData"`
+	}{alias(e), sets})
+}
+
 // Folder is a Liftoff routine folder — a labeled group of presets in the
 // app's Routines tab. The nested Presets array contains the full Preset
 // objects (each with folderId pointing back to this folder).
@@ -350,10 +375,10 @@ func allSetsAreZero(sets []PresetSetData) bool {
 // workouts and routines renderers — both receive the same `exerciseTypes`
 // tag from Liftoff and emit identical notation. The fitdown spec only
 // documents `${reps}@${poundage}` and `Nx` compression; everything else
-// (WR/BR/AB/WD/DD/ND mapping, the `+`/`-` weight prefixes, the bodyweight
+// (WR/BR/WB/AB/WD/DD/ND mapping, the `+`/`-` weight prefixes, the bodyweight
 // simplification below) is our extension.
 //
-// Simplification: when a WR/BR/AB set's weight component is 0 — i.e. a
+// Simplification: when a WR/BR/WB/AB set's weight component is 0 — i.e. a
 // bodyweight rep with no extra load or assistance — we drop the `@…`
 // suffix and emit just the rep count. "5" is clearer than "5@+0".
 func fitdownSetLine(exTypes string, inputOne, inputTwo json.Number) string {
@@ -372,7 +397,7 @@ func fitdownSetLine(exTypes string, inputOne, inputTwo json.Number) string {
 			return fmt.Sprintf("%s", inputTwo)
 		}
 		return fmt.Sprintf("%s@-%s", inputTwo, inputOne)
-	case "BR":
+	case "BR", "WB":
 		if weightZero() {
 			return fmt.Sprintf("%s", inputTwo)
 		}
@@ -416,6 +441,7 @@ var routinesCSVHeader = []string{
 	"exercise_index", "exercise_name", "exercise_id", "exercise_types",
 	"superset", "override_weight_unit", "exercise_notes",
 	"set_index", "set_type", "input_one", "input_two",
+	"weight_lb", "distance_km",
 }
 
 func writeRoutinesCSV(w io.Writer, rows [][]string) error {
@@ -487,11 +513,14 @@ func presetCSVRows(p Preset, folderName string) [][]string {
 			continue
 		}
 		for _, s := range e.SetsData {
+			weightLb, distanceKm := setUnitFields(e.ExerciseTypes, s.InputOne, s.InputTwo)
 			rows = append(rows, append(append([]string{}, exercise...),
 				strconv.Itoa(s.SetIndex),
 				s.SetType,
 				s.InputOne.String(),
 				s.InputTwo.String(),
+				csvNumberPtr(weightLb),
+				csvNumberPtr(distanceKm),
 			))
 		}
 	}

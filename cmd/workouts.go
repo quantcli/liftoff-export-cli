@@ -22,11 +22,11 @@ var workoutsCmd = &cobra.Command{
 // Both inputs are polymorphic, dispatched on the enclosing exercise's
 // exerciseTypes (fitdownSetLine holds the full mapping):
 //
-//	WR/BR/AB  inputOne = weight, assistance or added weight in POUNDS
-//	          inputTwo = reps
-//	WD        inputOne = pounds, inputTwo = kilometres
-//	DD        inputOne = kilometres, inputTwo = seconds
-//	ND        inputTwo = seconds; inputOne is unused
+//	WR/BR/WB/AB  inputOne = weight, added weight (BR, WB) or assistance
+//	             (AB) in POUNDS; inputTwo = reps
+//	WD           inputOne = pounds, inputTwo = kilometres
+//	DD           inputOne = kilometres, inputTwo = seconds
+//	ND           inputTwo = seconds; inputOne is unused
 //
 // Pounds, not kilograms: every weight this CLI prints is labelled lbs,
 // and bodyweight — which AB and BR arithmetic adds to these values — is
@@ -36,6 +36,10 @@ type SetData struct {
 	SetType  string      `json:"setType"`
 	InputOne json.Number `json:"inputOne"` // pounds or kilometres, per exerciseTypes
 	InputTwo json.Number `json:"inputTwo"` // reps, kilometres or seconds, per exerciseTypes
+
+	// RIR is reps in reserve, null when not recorded. The app stores RIR
+	// even when the user has it set to display RPE.
+	RIR *json.Number `json:"rir"`
 }
 
 // setDataWithUnits is the shape `workouts list`/`show --format json`
@@ -60,7 +64,7 @@ type SetData struct {
 // such quantity (§4 record shape: a field with no value is present and
 // null, not omitted). They declare the *unit* of an input, not its
 // meaning: for AB the pounds number is assistance subtracted from
-// bodyweight and for BR it is load added to it, so what a weight means
+// bodyweight and for BR/WB it is load added to it, so what a weight means
 // still comes from exerciseTypes. The bare inputOne/inputTwo are
 // untouched — §9 forbids redefining a field under its existing name.
 type setDataWithUnits struct {
@@ -77,14 +81,14 @@ type setDataWithUnits struct {
 // We cannot say what its inputs mean, and a guess here is the exact
 // failure the siblings exist to prevent — the bare inputOne/inputTwo
 // still carry the values, and `prime` names the codes we do handle.
-func setUnitFields(exTypes string, s SetData) (weightLb, distanceKm *json.Number) {
+func setUnitFields(exTypes string, inputOne, inputTwo json.Number) (weightLb, distanceKm *json.Number) {
 	switch exTypes {
-	case "WR", "AB", "BR":
-		return numberPtr(s.InputOne), nil
+	case "WR", "AB", "BR", "WB":
+		return numberPtr(inputOne), nil
 	case "WD":
-		return numberPtr(s.InputOne), numberPtr(s.InputTwo)
+		return numberPtr(inputOne), numberPtr(inputTwo)
 	case "DD":
-		return nil, numberPtr(s.InputOne)
+		return nil, numberPtr(inputOne)
 	default: // ND has neither; an unknown code gets no guess.
 		return nil, nil
 	}
@@ -108,7 +112,7 @@ func numberPtr(n json.Number) *json.Number {
 func setsWithUnits(exTypes string, sets []SetData) []setDataWithUnits {
 	out := make([]setDataWithUnits, 0, len(sets))
 	for _, s := range sets {
-		weightLb, distanceKm := setUnitFields(exTypes, s)
+		weightLb, distanceKm := setUnitFields(exTypes, s.InputOne, s.InputTwo)
 		out = append(out, setDataWithUnits{SetData: s, WeightLb: weightLb, DistanceKm: distanceKm})
 	}
 	return out
@@ -119,9 +123,18 @@ type ExerciseData struct {
 	ExerciseIndex int       `json:"exerciseIndex"`
 	ExerciseName  string    `json:"exerciseName"`
 	ExerciseID    string    `json:"exerciseId"`
-	ExerciseTypes string    `json:"exerciseTypes"` // WR=weight/reps, DD=distance/duration, ND=no data
+	ExerciseTypes string    `json:"exerciseTypes"` // dispatches the set inputs; full mapping on SetData
 	ExerciseNotes string    `json:"exerciseNotes"`
 	SetsData      []SetData `json:"setsData"`
+
+	// Superset is an opaque group key shared by the exercises of one
+	// superset (the app uses a colour), null outside one.
+	Superset *string `json:"superset"`
+	// OverrideWeightUnit is "lbs" or "kg" when the user set a unit for this
+	// exercise, null when it followed their account default. It is display
+	// only: the app converts to pounds before saving, so inputOne is pounds
+	// whatever this says.
+	OverrideWeightUnit *string `json:"overrideWeightUnit"`
 }
 
 // MarshalJSON replaces setsData with the unit-decorated form. The
@@ -591,7 +604,8 @@ var workoutsCSVHeader = []string{
 	"bodyweight", "calories_burned", "pr_count",
 	"exercise_index", "exercise_name", "exercise_id", "exercise_types", "exercise_notes",
 	"set_index", "set_type", "input_one", "input_two",
-	"weight_lb", "distance_km",
+	"weight_lb", "distance_km", "rir",
+	"superset", "override_weight_unit",
 }
 
 // writeWorkoutsCSV renders posts as one row per set, with the workout and
@@ -643,20 +657,25 @@ func writeWorkoutsCSV(w io.Writer, posts []Post) error {
 				e.ExerciseTypes,
 				e.ExerciseNotes,
 			)
+			// Exercise-level, but last: added after the set columns shipped,
+			// and appending keeps every existing column's position.
+			trailing := []string{csvStrPtr(e.Superset), csvStrPtr(e.OverrideWeightUnit)}
 			if len(e.SetsData) == 0 {
-				rows = append(rows, csvPad(exercise, len(workoutsCSVHeader)))
+				rows = append(rows, append(csvPad(exercise, len(workoutsCSVHeader)-len(trailing)), trailing...))
 				continue
 			}
 			for _, s := range e.SetsData {
-				weightLb, distanceKm := setUnitFields(e.ExerciseTypes, s)
-				rows = append(rows, append(append([]string{}, exercise...),
+				weightLb, distanceKm := setUnitFields(e.ExerciseTypes, s.InputOne, s.InputTwo)
+				row := append(append([]string{}, exercise...),
 					strconv.Itoa(s.SetIndex),
 					s.SetType,
 					s.InputOne.String(),
 					s.InputTwo.String(),
 					csvNumberPtr(weightLb),
 					csvNumberPtr(distanceKm),
-				))
+					csvNumberPtr(s.RIR),
+				)
+				rows = append(rows, append(row, trailing...))
 			}
 		}
 	}

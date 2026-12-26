@@ -37,7 +37,7 @@ type SessionStats struct {
 
 func (ss SessionStats) measuresWeight() bool {
 	switch ss.exerciseType {
-	case "WR", "AB", "BR":
+	case "WR", "AB", "BR", "WB":
 		return true
 	default:
 		return false
@@ -221,7 +221,7 @@ func sessionStats(e ExerciseData, bw float64) SessionStats {
 				ss.BestWeight = eff
 				ss.BestReps = int(reps)
 			}
-		case "BR":
+		case "BR", "WB":
 			added, _ := s.InputOne.Float64()
 			reps, _ := s.InputTwo.Int64()
 			eff := bw + added
@@ -248,7 +248,7 @@ func printSummariesText(w io.Writer, summaries []ExerciseSummary) {
 		fmt.Fprintf(w, "%s — %s\n", ex.Name, countNoun(len(ex.Sessions), "session"))
 
 		switch ex.Type {
-		case "WR", "AB", "BR":
+		case "WR", "AB", "BR", "WB":
 			printWeightSummary(w, ex.Sessions)
 		case "DD":
 			printDurationSummary(w, ex.Sessions)
@@ -313,7 +313,7 @@ func monthlyExerciseStats(sessions []SessionStats, exType string) []monthStat {
 	for key, mSessions := range monthMap {
 		var val float64
 		switch exType {
-		case "WR", "AB", "BR":
+		case "WR", "AB", "BR", "WB":
 			for _, ss := range mSessions {
 				if ss.BestWeight > val {
 					val = ss.BestWeight
@@ -351,7 +351,7 @@ func printExerciseBarGraph(w io.Writer, months []monthStat, exType string) {
 	labels := make([]string, len(months))
 	for i, m := range months {
 		switch exType {
-		case "WR", "AB", "BR":
+		case "WR", "AB", "BR", "WB":
 			labels[i] = formatWeight(m.value)
 		case "DD":
 			labels[i] = formatDuration(int(m.value))
