@@ -335,7 +335,7 @@ func renderOnePreset(w io.Writer, p Preset, headingMarker string) error {
 		}
 		var lines []string
 		for _, s := range ex.SetsData {
-			lines = append(lines, fitdownSetLine(ex.ExerciseTypes, s.InputOne, s.InputTwo))
+			lines = append(lines, fitdownSetLine(ex.ExerciseTypes, s.InputOne, s.InputTwo)+fitdownSetNote(s.SetType, nil))
 		}
 		// Compress consecutive identical lines into Nx... notation.
 		for i := 0; i < len(lines); {
@@ -415,6 +415,35 @@ func fitdownSetLine(exTypes string, inputOne, inputTwo json.Number) string {
 	default:
 		return fmt.Sprintf("[%s] %s %s", exTypes, inputOne, inputTwo)
 	}
+}
+
+// fitdownSetNote renders the set type and effort as the free-text note the
+// fitdown spec allows after a set ("5@255 TOUGH"), with a leading space, or ""
+// for a normal set with no recorded effort. The words are ours: the spec
+// gives notes no structure.
+//
+// Effort is written as RPE because a bare "2" would not say which scale it is
+// on. The app's picker only offers 0–4 reps in reserve, which it maps to RPE
+// 10–6; anything else is written as the raw RIR rather than guessed at.
+func fitdownSetNote(setType string, rir *json.Number) string {
+	var note string
+	switch setType {
+	case "", "normal":
+	case "warmup":
+		note = " warm-up"
+	case "cooldown": // spelling assumed: newer apps offer the type, no sample seen yet
+		note = " cool-down"
+	default: // drop, failure, or a type this CLI does not know yet
+		note = " " + setType
+	}
+	if rir != nil {
+		if v, err := rir.Float64(); err == nil && v >= 0 && v <= 4 {
+			note += fmt.Sprintf(" RPE %g", 10-v)
+		} else {
+			note += fmt.Sprintf(" RIR %s", *rir)
+		}
+	}
+	return note
 }
 
 func init() {

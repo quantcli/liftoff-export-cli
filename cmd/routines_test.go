@@ -248,3 +248,20 @@ func TestPickPreset(t *testing.T) {
 		t.Errorf("missing name+id should error")
 	}
 }
+
+func TestRenderRoutinesFitdown_SetTypeNote(t *testing.T) {
+	p := bareRoutine("Push")
+	p.ExerciseData = []PresetExerciseData{{
+		ExerciseName:  "Bench Press",
+		ExerciseTypes: "WR",
+		SetsData: []PresetSetData{
+			{SetType: "warmup", InputOne: "45", InputTwo: "12"},
+			{SetType: "normal", InputOne: "100", InputTwo: "5"},
+		},
+	}}
+	var buf bytes.Buffer
+	renderRoutinesFitdown(&buf, unfiledOnly(p))
+	if out, want := buf.String(), "\n12@45 warm-up\n5@100\n"; !strings.Contains(out, want) {
+		t.Errorf("expected %q in output; got:\n%s", want, out)
+	}
+}

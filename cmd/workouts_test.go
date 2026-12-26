@@ -106,3 +106,52 @@ func TestRenderWorkoutsFitdown_SetNotation(t *testing.T) {
 		})
 	}
 }
+
+// Set type and effort go after the set as a fitdown note. A normal set with no
+// effort must stay exactly as it was, so existing consumers see no change.
+func TestRenderWorkoutsFitdown_SetNotes(t *testing.T) {
+	rir := func(s string) *json.Number { n := json.Number(s); return &n }
+	cases := []struct {
+		name    string
+		setType string
+		rir     *json.Number
+		want    string
+	}{
+		{"normal, no effort", "normal", nil, "\n5@100\n"},
+		{"missing type, no effort", "", nil, "\n5@100\n"},
+		{"warm-up", "warmup", nil, "\n5@100 warm-up\n"},
+		{"drop", "drop", nil, "\n5@100 drop\n"},
+		{"cool-down", "cooldown", nil, "\n5@100 cool-down\n"},
+		{"failure with nothing left", "failure", rir("0"), "\n5@100 failure RPE 10\n"},
+		{"effort only", "normal", rir("2"), "\n5@100 RPE 8\n"},
+		{"four or more left", "normal", rir("4"), "\n5@100 RPE 6\n"},
+		{"off the app's scale stays raw", "normal", rir("6"), "\n5@100 RIR 6\n"},
+		{"unknown type passes through", "cluster", nil, "\n5@100 cluster\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := bareWorkout()
+			w.ExerciseData[0].SetsData[0].SetType = c.setType
+			w.ExerciseData[0].SetsData[0].RIR = c.rir
+			var buf bytes.Buffer
+			renderWorkoutsFitdown(&buf, []Post{w})
+			if out := buf.String(); !strings.Contains(out, c.want) {
+				t.Errorf("expected %q in output; got:\n%s", c.want, out)
+			}
+		})
+	}
+}
+
+// Nx compression must not merge sets that differ only in their note.
+func TestRenderWorkoutsFitdown_SetNotesAndCompression(t *testing.T) {
+	set := func(setType string) SetData {
+		return SetData{SetType: setType, InputOne: json.Number("100"), InputTwo: json.Number("5")}
+	}
+	w := bareWorkout()
+	w.ExerciseData[0].SetsData = []SetData{set("warmup"), set("normal"), set("normal"), set("failure")}
+	var buf bytes.Buffer
+	renderWorkoutsFitdown(&buf, []Post{w})
+	if out, want := buf.String(), "\n5@100 warm-up\n2x5@100\n5@100 failure\n"; !strings.Contains(out, want) {
+		t.Errorf("expected %q in output; got:\n%s", want, out)
+	}
+}

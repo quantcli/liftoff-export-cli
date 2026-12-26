@@ -570,7 +570,7 @@ func renderWorkoutsFitdown(w io.Writer, posts []Post) error {
 
 			var lines []string
 			for _, s := range ex.SetsData {
-				lines = append(lines, fitdownSetLine(ex.ExerciseTypes, s.InputOne, s.InputTwo))
+				lines = append(lines, fitdownSetLine(ex.ExerciseTypes, s.InputOne, s.InputTwo)+fitdownSetNote(s.SetType, s.RIR))
 			}
 
 			// Compress consecutive identical lines into Nx... notation

@@ -159,6 +159,17 @@ Walking
 1.00mi 18:00
 ```
 
+A set that is not a normal one, or that has recorded effort, says so after the
+numbers. Fitdown treats that text as a note on the set:
+
+```
+Machine Chest Press
+12@50 warm-up
+2x10@110 RPE 8
+8@110 failure
+10@80 drop
+```
+
 ### CSV
 
 Every data subcommand also takes `--format csv` for spreadsheets, pandas, and the like:
@@ -293,7 +304,8 @@ miles for display; `--format json` and `--format csv` leave them in kilometers.
 ### Effort and supersets
 
 Logged sets carry `rir`, the reps in reserve you recorded, or `null`. Liftoff
-stores RIR even if you have the app set to show RPE. Logged exercises carry
+stores RIR even if you have the app set to show RPE. The `fitdown` output writes
+it as RPE, which is 10 minus the reps in reserve. Logged exercises carry
 `superset`, an opaque key shared by the exercises in one superset, or `null`.
 
 ### What `workouts stats` already handles
