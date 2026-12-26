@@ -53,7 +53,9 @@ SET UNITS  json/csv inputOne/inputTwo are raw: weights in POUNDS whatever the
   key, null where the type has none. AB's weightLb is still assistance, BR's
   and WB's added load. overrideWeightUnit is the unit the app DISPLAYS for that
   exercise (null = account default); the weights stay pounds either way.
-  Logged sets carry rir (reps in reserve), null when not recorded.
+  Logged sets carry rir (reps in reserve), null when not recorded; markdown
+  writes it as RPE after the set, and set types as warm-up, drop,
+  failure or cool-down.
 
 EXAMPLES
   liftoff-export workouts show today
