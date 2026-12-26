@@ -18,6 +18,7 @@ func TestWorkoutsStatsMeasuredZeroAndNull(t *testing.T) {
 		{"zero reps", "WR", "50", "0", [5]string{"50", "0", "0", "null", "null"}},
 		{"full assist", "AB", "175", "10", [5]string{"0", "10", "0", "null", "null"}},
 		{"bodyweight plus resistance", "BR", "2.5", "4", [5]string{"177.5", "4", "710", "null", "null"}},
+		{"weighted bodyweight", "WB", "2.5", "4", [5]string{"177.5", "4", "710", "null", "null"}},
 		{"zero distance", "DD", "0", "300", [5]string{"null", "null", "null", "300", "0"}},
 		{"zero duration", "DD", "5", "0", [5]string{"null", "null", "null", "0", "5"}},
 		{"non-measuring type", "ND", "0", "90", [5]string{"null", "null", "null", "null", "null"}},

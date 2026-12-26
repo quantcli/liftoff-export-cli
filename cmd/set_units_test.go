@@ -58,7 +58,10 @@ var unitFixture = json.RawMessage(`[
        "setsData": [{"setIndex": 0, "setType": "normal", "inputOne": 0, "inputTwo": 90}]},
       {"exerciseIndex": 6, "exerciseName": "Something New", "exerciseId": "e-xx",
        "exerciseTypes": "ZZ", "exerciseNotes": "",
-       "setsData": [{"setIndex": 0, "setType": "normal", "inputOne": 7, "inputTwo": 8}]}
+       "setsData": [{"setIndex": 0, "setType": "normal", "inputOne": 7, "inputTwo": 8}]},
+      {"exerciseIndex": 7, "exerciseName": "Weighted Pull Up", "exerciseId": "e-wb",
+       "exerciseTypes": "WB", "exerciseNotes": "", "superset": "#aabbcc", "overrideWeightUnit": "kg",
+       "setsData": [{"setIndex": 0, "setType": "normal", "inputOne": 22.0462262185, "inputTwo": 6, "rir": 0}]}
     ]
   }
 ]`)
@@ -113,8 +116,8 @@ func setsByExerciseType(t *testing.T) map[string]jsonSet {
 		}
 		out[ex.ExerciseTypes] = s
 	}
-	if len(out) != 7 {
-		t.Fatalf("got %d exercise types, want the fixture's 7", len(out))
+	if len(out) != 8 {
+		t.Fatalf("got %d exercise types, want the fixture's 8", len(out))
 	}
 	return out
 }
@@ -133,6 +136,7 @@ func TestSetUnitSiblingsDispatchOnExerciseTypes(t *testing.T) {
 		{"WR", "110.2311310925", "", "inputOne is the lifted weight in pounds"},
 		{"AB", "100", "", "inputOne is assistance in pounds, subtracted from bodyweight"},
 		{"BR", "25", "", "inputOne is added load in pounds, on top of bodyweight"},
+		{"WB", "22.0462262185", "", "added load like BR, still pounds under a kg override"},
 		{"WD", "80", "0.4", "inputOne pounds carried, inputTwo kilometres covered"},
 		{"DD", "", "8.04672", "inputOne is kilometres; there is no weight"},
 		{"ND", "", "", "a timed entry has neither a weight nor a distance"},
@@ -214,6 +218,7 @@ func TestBareInputsAreUnchangedByTheSiblings(t *testing.T) {
 		"WR": {"110.2311310925", "5"},
 		"AB": {"100", "3"},
 		"BR": {"25", "6"},
+		"WB": {"22.0462262185", "6"},
 		"WD": {"80", "0.4"},
 		"DD": {"8.04672", "3600"},
 		"ND": {"0", "90"},
@@ -230,10 +235,10 @@ func TestBareInputsAreUnchangedByTheSiblings(t *testing.T) {
 				t.Errorf("%s: pre-existing key %s disappeared", exType, key)
 			}
 		}
-		// Six keys exactly: the four that were there plus the two added.
-		// A seventh means something was emitted that nothing documents.
-		if len(s.raw) != 6 {
-			t.Errorf("%s: set has keys %v, want exactly the 4 original plus weightLb/distanceKm",
+		// Seven keys exactly: the original four, the two siblings and rir.
+		// An eighth means something was emitted that nothing documents.
+		if len(s.raw) != 7 {
+			t.Errorf("%s: set has keys %v, want exactly the 4 original plus weightLb/distanceKm/rir",
 				exType, keysOf(s.raw))
 		}
 	}
@@ -281,14 +286,15 @@ func TestWorkoutsCSVUnitColumns(t *testing.T) {
 		t.Fatalf("workouts list --format csv failed: %v", err)
 	}
 	header, rows := parseCSV(t, stdout)
-	if len(rows) != 7 {
-		t.Fatalf("got %d rows, want one per exercise's single set (7):\n%s", len(rows), stdout)
+	if len(rows) != 8 {
+		t.Fatalf("got %d rows, want one per exercise's single set (8):\n%s", len(rows), stdout)
 	}
 
 	want := map[string][2]string{
 		"WR": {"110.2311310925", ""},
 		"AB": {"100", ""},
 		"BR": {"25", ""},
+		"WB": {"22.0462262185", ""},
 		"WD": {"80", "0.4"},
 		"DD": {"", "8.04672"},
 		"ND": {"", ""},
@@ -355,7 +361,7 @@ func TestPrimeDocumentsExerciseTypesDispatch(t *testing.T) {
 	if !strings.Contains(subcommands, "exerciseTypes") {
 		t.Error("prime's SUBCOMMANDS section does not name the dispatch field exerciseTypes")
 	}
-	for _, code := range []string{"WR", "AB", "BR", "WD", "DD", "ND"} {
+	for _, code := range []string{"WR", "AB", "BR", "WB", "WD", "DD", "ND"} {
 		if !strings.Contains(subcommands, code) {
 			t.Errorf("prime does not document exerciseTypes %q; §4 wants the full mapping", code)
 		}
@@ -367,9 +373,9 @@ func TestPrimeDocumentsExerciseTypesDispatch(t *testing.T) {
 		}
 	}
 	// And the siblings, so a reader learns they exist from prime alone.
-	for _, key := range []string{"weightLb", "distanceKm"} {
+	for _, key := range []string{"weightLb", "distanceKm", "overrideWeightUnit", "rir"} {
 		if !strings.Contains(subcommands, key) {
-			t.Errorf("prime does not document the %s sibling", key)
+			t.Errorf("prime does not document %s", key)
 		}
 	}
 }
@@ -409,4 +415,69 @@ func keysOf(m map[string]any) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// rir, superset and overrideWeightUnit are returned by the API on logged
+// workouts and used to be dropped on decode. A recorded 0 RIR (a set taken
+// to failure) must stay distinct from "not recorded".
+func TestWorkoutsCarryEffortSupersetAndOverrideUnit(t *testing.T) {
+	sets := setsByExerciseType(t)
+	if got := sets["WB"].raw["rir"]; got != float64(0) {
+		t.Errorf("recorded rir = %v, want 0", got)
+	}
+	if got, ok := sets["WR"].raw["rir"]; !ok || got != nil {
+		t.Errorf("unrecorded rir = %v (present %v), want present and null", got, ok)
+	}
+
+	withPosts(t, unitFixture)
+	stdout, _, err := run(t, "workouts", "list", "--format", "csv")
+	if err != nil {
+		t.Fatalf("workouts list --format csv failed: %v", err)
+	}
+	header, rows := parseCSV(t, stdout)
+	for _, row := range rows {
+		want := [3]string{}
+		if col(t, header, row, "exercise_types") == "WB" {
+			want = [3]string{"0", "#aabbcc", "kg"}
+		}
+		got := [3]string{col(t, header, row, "rir"), col(t, header, row, "superset"), col(t, header, row, "override_weight_unit")}
+		if got != want {
+			t.Errorf("%s: rir/superset/override = %q, want %q", col(t, header, row, "exercise_types"), got, want)
+		}
+	}
+
+	// An exercise with no sets keeps its exercise-level columns.
+	kg := "kg"
+	var buf strings.Builder
+	posts := []Post{{ExerciseData: []ExerciseData{{ExerciseTypes: "WR", OverrideWeightUnit: &kg}}}}
+	if err := writeWorkoutsCSV(&buf, posts); err != nil {
+		t.Fatal(err)
+	}
+	header, rows = parseCSV(t, buf.String())
+	if got := col(t, header, rows[0], "override_weight_unit"); got != "kg" {
+		t.Errorf("set-less exercise: override_weight_unit = %q, want kg", got)
+	}
+}
+
+// #85: routines carry the same siblings, and a kg override does not change
+// the unit — the app converts to pounds before saving.
+func TestRoutineSetUnitSiblings(t *testing.T) {
+	kg := "kg"
+	e := PresetExerciseData{ExerciseTypes: "WR", OverrideWeightUnit: &kg,
+		SetsData: []PresetSetData{{InputOne: "110.2311310925", InputTwo: "5"}}}
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"weightLb":110.2311310925,"distanceKm":null`) {
+		t.Errorf("routine set = %s", b)
+	}
+	rows := presetCSVRows(Preset{ExerciseData: []PresetExerciseData{e}}, "")
+	if got := col(t, routinesCSVHeader, rows[0], "weight_lb"); got != "110.2311310925" {
+		t.Errorf("csv weight_lb = %q", got)
+	}
+	b, _ = json.Marshal(PresetExerciseData{ExerciseTypes: "WR"})
+	if !strings.Contains(string(b), `"setsData":[]`) {
+		t.Errorf("no sets = %s, want []", b)
+	}
 }

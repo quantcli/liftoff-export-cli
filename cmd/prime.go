@@ -47,9 +47,13 @@ SET UNITS  json/csv inputOne/inputTwo are raw: weights in POUNDS whatever the
   exerciseTypes says what each holds (markdown shows distances in miles):
     WR weight/reps   AB assistance/reps   BR added-load/reps
     WD weight/km     DD km/seconds        ND -/seconds
-  'workouts list'/'show' also emit weightLb and distanceKm on every set (csv
-  weight_lb, distance_km): the same number under a unit-named key, null where
-  the type has none. AB's weightLb is still assistance, BR's is added load.
+    WB same as BR
+  'workouts' and 'routines' list/show also emit weightLb and distanceKm on
+  every set (csv weight_lb, distance_km): the same number under a unit-named
+  key, null where the type has none. AB's weightLb is still assistance, BR's
+  and WB's added load. overrideWeightUnit is the unit the app DISPLAYS for that
+  exercise (null = account default); the weights stay pounds either way.
+  Logged sets carry rir (reps in reserve), null when not recorded.
 
 EXAMPLES
   liftoff-export workouts show today
